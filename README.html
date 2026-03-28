@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+        <html>
+        <head>
+            <meta charset="UTF-8">
+            <title>Vectorless RAG v5 &mdash; Production Engine</title>
+            <style>
+/* From extension vscode.github */
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+.vscode-dark img[src$=\#gh-light-mode-only],
+.vscode-light img[src$=\#gh-dark-mode-only],
+.vscode-high-contrast:not(.vscode-high-contrast-light) img[src$=\#gh-light-mode-only],
+.vscode-high-contrast-light img[src$=\#gh-dark-mode-only] {
+	display: none;
+}
+
+</style>
+            
+        <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/Microsoft/vscode/extensions/markdown-language-features/media/markdown.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/Microsoft/vscode/extensions/markdown-language-features/media/highlight.css">
+<style>
+            body {
+                font-family: -apple-system, BlinkMacSystemFont, 'Segoe WPC', 'Segoe UI', system-ui, 'Ubuntu', 'Droid Sans', sans-serif;
+                font-size: 14px;
+                line-height: 1.6;
+            }
+        </style>
+        <style>
+.task-list-item {
+    list-style-type: none;
+}
+
+.task-list-item-checkbox {
+    margin-left: -20px;
+    vertical-align: middle;
+    pointer-events: none;
+}
+</style>
+<style>
+:root {
+  --color-note: #0969da;
+  --color-tip: #1a7f37;
+  --color-warning: #9a6700;
+  --color-severe: #bc4c00;
+  --color-caution: #d1242f;
+  --color-important: #8250df;
+}
+
+</style>
+<style>
+@media (prefers-color-scheme: dark) {
+  :root {
+    --color-note: #2f81f7;
+    --color-tip: #3fb950;
+    --color-warning: #d29922;
+    --color-severe: #db6d28;
+    --color-caution: #f85149;
+    --color-important: #a371f7;
+  }
+}
+
+</style>
+<style>
+.markdown-alert {
+  padding: 0.5rem 1rem;
+  margin-bottom: 16px;
+  color: inherit;
+  border-left: .25em solid #888;
+}
+
+.markdown-alert>:first-child {
+  margin-top: 0
+}
+
+.markdown-alert>:last-child {
+  margin-bottom: 0
+}
+
+.markdown-alert .markdown-alert-title {
+  display: flex;
+  font-weight: 500;
+  align-items: center;
+  line-height: 1
+}
+
+.markdown-alert .markdown-alert-title .octicon {
+  margin-right: 0.5rem;
+  display: inline-block;
+  overflow: visible !important;
+  vertical-align: text-bottom;
+  fill: currentColor;
+}
+
+.markdown-alert.markdown-alert-note {
+  border-left-color: var(--color-note);
+}
+
+.markdown-alert.markdown-alert-note .markdown-alert-title {
+  color: var(--color-note);
+}
+
+.markdown-alert.markdown-alert-important {
+  border-left-color: var(--color-important);
+}
+
+.markdown-alert.markdown-alert-important .markdown-alert-title {
+  color: var(--color-important);
+}
+
+.markdown-alert.markdown-alert-warning {
+  border-left-color: var(--color-warning);
+}
+
+.markdown-alert.markdown-alert-warning .markdown-alert-title {
+  color: var(--color-warning);
+}
+
+.markdown-alert.markdown-alert-tip {
+  border-left-color: var(--color-tip);
+}
+
+.markdown-alert.markdown-alert-tip .markdown-alert-title {
+  color: var(--color-tip);
+}
+
+.markdown-alert.markdown-alert-caution {
+  border-left-color: var(--color-caution);
+}
+
+.markdown-alert.markdown-alert-caution .markdown-alert-title {
+  color: var(--color-caution);
+}
+
+</style>
+        
+        </head>
+        <body class="vscode-body vscode-light">
+            <h1 id="vectorless-rag-v5--production-engine">Vectorless RAG v5 — Production Engine</h1>
+<p>A highly optimized Retrieval-Augmented Generation system that uses <strong>Mistral AI's language reasoning and JSON mode</strong> to index and retrieve documents, completely eliminating the need for vector databases or cosine similarity embeddings.</p>
+<h2 id="v5-architecture-upgrades">v5 Architecture Upgrades</h2>
+<ul>
+<li><strong>In-Memory Corpus Cache:</strong> Zero disk-read latency per query with thread-safe <code>asyncio.Lock</code> state management.</li>
+<li><strong>SSE Streaming Ingest:</strong> The <code>/ingest/stream</code> endpoint provides real-time per-chunk progress updates to the UI, preventing browser timeouts on massive documents.</li>
+<li><strong>Analytics Dashboard:</strong> Real-time metrics on content type, reading level, and sentiment distribution across the corpus (<code>/analytics</code>).</li>
+<li><strong>Full-Text Keyword Search:</strong> Immediate O(N) fallback keyword searching to supplement LLM retrieval without vector overlap (<code>/search</code>).</li>
+<li><strong>LRU Query Caching:</strong> Instant cache hits on identical queries with configurable TTL parameters.</li>
+<li><strong>Deep Slate Redesign:</strong> A sleek new React frontend packed with micro-animations, global keyboard shortcuts, and tabbed navigation.</li>
+</ul>
+<hr>
+<h2 id="quick-start">Quick start</h2>
+<pre><code class="language-bash"><span class="hljs-comment"># 1. Install Dependencies</span>
+pip install -r requirements.txt
+ 
+ or 
+ 
+uv add -r requirements.txt
+
+<span class="hljs-comment"># 2. Configure Mistral AI</span>
+<span class="hljs-built_in">echo</span> <span class="hljs-string">&quot;MISTRAL_API_KEY=your_key_here&quot;</span> &gt; .<span class="hljs-built_in">env</span>
+
+<span class="hljs-comment"># 3. Start the Backend</span>
+uvicorn main:app --host 0.0.0.0 --port 8000 --reload
+
+<span class="hljs-comment"># 4. Start the Frontend (in a separate terminal)</span>
+<span class="hljs-built_in">cd</span> frontend
+npm install
+npm run dev
+</code></pre>
+<hr>
+<h2 id="core-mechanics">Core Mechanics</h2>
+<h3 id="adaptive-chunking">Adaptive Chunking</h3>
+<p>Unlike naive algorithms that chop pages exactly at 1,500 characters midway through a sentence, this chunker natively parses sentence boundaries and scales target lengths dynamically to the document size.</p>
+<ul>
+<li>A 300-word legal memo yields 4 small ~75-word chunks for highly dense fact retrieval.</li>
+<li>A 3,000-word software manual yields 20 larger ~150-word chunks.</li>
+</ul>
+<h3 id="vectorless-retrieval">Vectorless Retrieval</h3>
+<p>All traditional embeddings are replaced. Documents are broken into chunks, summarized via Mistral's JSON mode (which captures reading level, sentiment, main topics, and entities), and compacted into a single JSON dictionary (<code>corpus_index.json</code>).</p>
+<p>When a user submits a query, Mistral is passed the compact index and uses pure LLM intelligence to evaluate exactly which <code>page_ids</code> hold the answer.</p>
+<hr>
+<h2 id="supported-file-types">Supported File Types</h2>
+<table>
+<thead>
+<tr>
+<th>Extension</th>
+<th>Extraction Strategy</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>.pdf</code></td>
+<td>PyMuPDF / <code>fitz</code></td>
+<td>High-quality text extraction from layouts</td>
+</tr>
+<tr>
+<td><code>.docx</code></td>
+<td><code>python-docx</code></td>
+<td>Retains heading structures and merges tables</td>
+</tr>
+<tr>
+<td><code>.doc</code></td>
+<td><code>antiword</code> + scrub</td>
+<td>Native python binary scrub fallback provided</td>
+</tr>
+<tr>
+<td><code>.csv</code></td>
+<td>Built-in</td>
+<td>Transforms rows into parseable language blocks</td>
+</tr>
+<tr>
+<td><code>.md</code></td>
+<td>Built-in</td>
+<td>Strips syntax markers for clean indexing</td>
+</tr>
+<tr>
+<td><code>.txt</code></td>
+<td>Built-in</td>
+<td>Direct ingestion</td>
+</tr>
+</tbody>
+</table>
+<hr>
+<h2 id="api-reference">API Reference</h2>
+<p>The backend defines a robust set of REST and Server-Sent Event endpoints.</p>
+<table>
+<thead>
+<tr>
+<th>Method</th>
+<th>Path</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>POST</code></td>
+<td><code>/ingest</code></td>
+<td>Legacy blocking document ingestion</td>
+</tr>
+<tr>
+<td><code>POST</code></td>
+<td><code>/ingest/stream</code></td>
+<td><strong>SSE</strong> Live indexing progress streaming</td>
+</tr>
+<tr>
+<td><code>POST</code></td>
+<td><code>/query/stream</code></td>
+<td><strong>SSE</strong> Streams generated answers and trace meta</td>
+</tr>
+<tr>
+<td><code>GET</code></td>
+<td><code>/corpus</code></td>
+<td>Paginated corpus documents</td>
+</tr>
+<tr>
+<td><code>GET</code></td>
+<td><code>/search</code></td>
+<td>Global keyword search scoring</td>
+</tr>
+<tr>
+<td><code>GET</code></td>
+<td><code>/analytics</code></td>
+<td>Word count, sentiment, &amp; topics analytics</td>
+</tr>
+<tr>
+<td><code>GET</code></td>
+<td><code>/health</code></td>
+<td>Systems, cache, and API dependency telemetry</td>
+</tr>
+<tr>
+<td><code>GET</code></td>
+<td><code>/metrics</code></td>
+<td>Prometheus-compatible metric logs</td>
+</tr>
+<tr>
+<td><code>DELETE</code></td>
+<td><code>/documents/{id}</code></td>
+<td>Removes the specified document and re-syncs cache</td>
+</tr>
+<tr>
+<td><code>DELETE</code></td>
+<td><code>/corpus</code></td>
+<td>Safely wipes all local storage and cache memory</td>
+</tr>
+</tbody>
+</table>
+<hr>
+<h2 id="environment-variables">Environment Variables</h2>
+<p>Modify these directly or explicitly define them in your <code>.env</code>:</p>
+<pre><code class="language-bash">MISTRAL_API_KEY=<span class="hljs-string">&quot;your_api_key_here&quot;</span>
+INDEX_MODEL=<span class="hljs-string">&quot;mistral-small-latest&quot;</span>
+GENERATE_MODEL=<span class="hljs-string">&quot;mistral-small-latest&quot;</span>
+
+TARGET_CHUNK_WORDS=<span class="hljs-string">&quot;200&quot;</span>
+MIN_CHUNK_WORDS=<span class="hljs-string">&quot;60&quot;</span>
+MAX_CHUNK_WORDS=<span class="hljs-string">&quot;350&quot;</span>
+OVERLAP_SENTENCES=<span class="hljs-string">&quot;2&quot;</span>
+MAX_PAGES_RETRIEVE=<span class="hljs-string">&quot;6&quot;</span>
+
+QUERY_CACHE_TTL_S=<span class="hljs-string">&quot;120&quot;</span>
+MAX_FILE_MB=<span class="hljs-string">&quot;50&quot;</span>
+</code></pre>
+
+            
+            
+        </body>
+        </html>

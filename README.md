@@ -1,174 +1,102 @@
-# Vectorless RAG v3 — Production Guide
+# Vectorless RAG v5 — Production Engine
+
+A highly optimized Retrieval-Augmented Generation system that uses **Mistral AI's language reasoning and JSON mode** to index and retrieve documents, completely eliminating the need for vector databases or cosine similarity embeddings.
+
+## v5 Architecture Upgrades
+- **In-Memory Corpus Cache:** Zero disk-read latency per query with thread-safe `asyncio.Lock` state management.
+- **SSE Streaming Ingest:** The `/ingest/stream` endpoint provides real-time per-chunk progress updates to the UI, preventing browser timeouts on massive documents.
+- **Analytics Dashboard:** Real-time metrics on content type, reading level, and sentiment distribution across the corpus (`/analytics`).
+- **Full-Text Keyword Search:** Immediate O(N) fallback keyword searching to supplement LLM retrieval without vector overlap (`/search`).
+- **LRU Query Caching:** Instant cache hits on identical queries with configurable TTL parameters.
+- **Deep Slate Redesign:** A sleek new React frontend packed with micro-animations, global keyboard shortcuts, and tabbed navigation.
+
+---
 
 ## Quick start
 
 ```bash
-# 1. Install
+# 1. Install Dependencies
 pip install -r requirements.txt
+ 
+ or 
 
-# 2. Configure
+uv init
+uv add -r requirements.txt
+
+# 2. Configure Mistral AI
 echo "MISTRAL_API_KEY=your_key_here" > .env
 
-# 3. Run
-python main.py          # → http://localhost:8000
+# 3. Start the Backend
+python main.py
 
-# 4. Frontend (in your React project)
-cp App.jsx src/App.jsx
-npm run dev             # → http://localhost:5173
+# 4. Start the Frontend (in a separate terminal)
+cd frontend
+npm install
+npm run dev
 ```
 
 ---
 
-## What was fixed in v3
+## Core Mechanics
 
-### Bug: "Only 2 pages for 2 files"
+### Adaptive Chunking
+Unlike naive algorithms that chop pages exactly at 1,500 characters midway through a sentence, this chunker natively parses sentence boundaries and scales target lengths dynamically to the document size.
+- A 300-word legal memo yields 4 small ~75-word chunks for highly dense fact retrieval.
+- A 3,000-word software manual yields 20 larger ~150-word chunks.
 
-**Root cause:** The v2 chunker used a fixed `PAGE_SIZE_CHARS = 1500`.
-A file with 2000 characters of extracted text → `2000 / 1500 = 1.33` → exactly **1 page**.
+### Vectorless Retrieval
+All traditional embeddings are replaced. Documents are broken into chunks, summarized via Mistral's JSON mode (which captures reading level, sentiment, main topics, and entities), and compacted into a single JSON dictionary (`corpus_index.json`). 
 
-**v3 fix — Adaptive chunking:**
-```python
-desired_pages = max(4, min(20, total_words // 150))
-target_words  = min(MAX_CHUNK_WORDS, total_words // desired_pages)
-```
-A 300-word doc now targets `max(4, 300//150) = 4` pages of ~75 words each.
-A 3000-word doc targets `max(4, 3000//150) = 20` pages of ~150 words each.
-
-**Also fixed:**
-- Sentence-aware splitting — no mid-sentence cuts that confuse the indexer
-- Overlap: last 2 sentences carried into next chunk for context continuity
-- Tiny trailing chunks (< 60 words) merged into previous chunk
-
-### Bug: "Can only ask from one document"
-
-**Root cause:** v2 stored a separate `{doc_id}.json` file per document.
-The query endpoint required a specific `doc_id` — cross-document search was impossible.
-
-**v3 fix — Unified corpus:**
-- All pages from all documents stored in a single `data/corpus_index.json`
-- Each page tagged with `doc_id`, `filename`, `file_type`
-- `/query/stream` searches ALL pages by default
-- Pass `doc_filter: ["my_doc"]` to restrict to specific documents
-
-### New: Page Explorer
-- Click "browse all pages ↗" in the sidebar to open a full-screen drawer
-- Filter by document, search by text/topic
-- Every page card shows: chunk ID, content type, summary, topics, keywords, and **full raw text**
-- Pages retrieved in a query are highlighted when you click "view ↗" on the retrieval trace
-
-### New: Production hardening
-- Rate-limit retry with exponential backoff on Mistral 429s
-- Input validation on QueryRequest
-- Duplicate detection: re-uploading same file replaces old pages (SHA-256 fingerprint)
-- `desired_pages` capped at 20 to prevent runaway API costs
-- All errors return structured HTTP responses, not 500s
+When a user submits a query, Mistral is passed the compact index and uses pure LLM intelligence to evaluate exactly which `page_ids` hold the answer. 
 
 ---
 
-## Chunking parameters
+## Supported File Types
 
-Edit at the top of `main.py`:
-
-```python
-TARGET_CHUNK_WORDS  = 200    # target words per chunk
-MIN_CHUNK_WORDS     = 60     # never produce smaller chunks
-MAX_CHUNK_WORDS     = 350    # force-split if exceeded
-OVERLAP_SENTENCES   = 2      # sentences carried into next chunk
-MAX_PAGES_RETRIEVE  = 5      # pages selected per query
-```
-
-For large technical docs (papers, manuals): increase `TARGET_CHUNK_WORDS` to 300.
-For short dense docs (legal, financial): decrease to 120.
+| Extension | Extraction Strategy | Notes |
+|-----------|---------------------|-------|
+| `.pdf`    | PyMuPDF / `fitz`    | High-quality text extraction from layouts |
+| `.docx`   | `python-docx`       | Retains heading structures and merges tables |
+| `.doc`    | `antiword` + scrub  | Native python binary scrub fallback provided |
+| `.csv`    | Built-in            | Transforms rows into parseable language blocks |
+| `.md`     | Built-in            | Strips syntax markers for clean indexing |
+| `.txt`    | Built-in            | Direct ingestion |
 
 ---
 
-## API reference
+## API Reference
+
+The backend defines a robust set of REST and Server-Sent Event endpoints.
 
 | Method | Path | Purpose |
 |--------|------|---------|
-| `POST` | `/ingest` | Upload file → adaptive chunk → Mistral index |
-| `POST` | `/query/stream` | SSE: retrieve + stream answer across all docs |
-| `GET`  | `/corpus` | Stats: total pages, docs, words, topics |
-| `GET`  | `/documents` | List all indexed docs with metadata |
-| `GET`  | `/documents/{doc_id}` | Full doc: metadata + all pages with raw text |
-| `GET`  | `/pages/{page_id}` | Single page by global ID |
-| `DELETE` | `/documents/{doc_id}` | Remove doc from corpus |
-| `GET`  | `/health` | Status, model, API key check |
-
-### QueryRequest body
-```json
-{
-  "query":      "What is the main argument?",
-  "doc_filter": null,        // null = search all docs; ["doc_id"] = restrict
-  "history":    []           // prior [{role, content}] for multi-turn
-}
-```
+| `POST` | `/ingest` | Legacy blocking document ingestion |
+| `POST` | `/ingest/stream` | **SSE** Live indexing progress streaming |
+| `POST` | `/query/stream`  | **SSE** Streams generated answers and trace meta |
+| `GET`  | `/corpus`        | Paginated corpus documents |
+| `GET`  | `/search`        | Global keyword search scoring |
+| `GET`  | `/analytics`     | Word count, sentiment, & topics analytics |
+| `GET`  | `/health`        | Systems, cache, and API dependency telemetry |
+| `GET`  | `/metrics`       | Prometheus-compatible metric logs |
+| `DELETE`| `/documents/{id}`| Removes the specified document and re-syncs cache |
+| `DELETE`| `/corpus`        | Safely wipes all local storage and cache memory |
 
 ---
 
-## Making it production-ready
+## Environment Variables
 
-### 1. Persistence
-The corpus is stored in `data/corpus_index.json` and `data/corpus_meta.json`.
-For production, replace with:
-- **SQLite** via `aiosqlite` — simple, zero infra
-- **PostgreSQL** with `asyncpg` — for multi-user, concurrent writes
-- Keep raw text in the DB, not on disk, for atomic transactions
+Modify these directly or explicitly define them in your `.env`:
+```bash
+MISTRAL_API_KEY="your_api_key_here"
+INDEX_MODEL="mistral-small-latest"
+GENERATE_MODEL="mistral-small-latest"
 
-### 2. Auth
-Add `python-jose` + `passlib` for JWT auth:
-```python
-from fastapi.security import OAuth2PasswordBearer
+TARGET_CHUNK_WORDS="200"
+MIN_CHUNK_WORDS="60"
+MAX_CHUNK_WORDS="350"
+OVERLAP_SENTENCES="2"
+MAX_PAGES_RETRIEVE="6"
+
+QUERY_CACHE_TTL_S="120"
+MAX_FILE_MB="50"
 ```
-Gate `/ingest` and `/query/stream` behind user tokens.
-
-### 3. Rate limiting
-Add `slowapi` to limit ingest/query per IP:
-```python
-from slowapi import Limiter
-limiter = Limiter(key_func=get_remote_address)
-@app.post("/ingest")
-@limiter.limit("10/minute")
-```
-
-### 4. Background indexing
-For large files, move indexing to a task queue (Celery + Redis or `arq`):
-- `/ingest` returns a `task_id` immediately
-- Client polls `/tasks/{task_id}` for status
-- Prevents HTTP timeout on large PDFs
-
-### 5. Caching
-Cache retrieval results for identical queries:
-```python
-from functools import lru_cache
-# or Redis for multi-instance
-```
-
-### 6. Observability
-Log every query + retrieved pages to a JSONL file for debugging:
-```python
-with open("logs/queries.jsonl", "a") as f:
-    f.write(json.dumps({"query": q, "pages": page_ids, "ts": time.time()}) + "\n")
-```
-
-### 7. Docker
-```dockerfile
-FROM python:3.11-slim
-WORKDIR /app
-COPY requirements.txt .
-RUN pip install -r requirements.txt
-COPY . .
-CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000"]
-```
-
----
-
-## Supported file types
-
-| Ext | Library | Notes |
-|-----|---------|-------|
-| `.pdf` | PyMuPDF | Best for layout-heavy docs |
-| `.docx` | python-docx | Paragraphs + tables |
-| `.txt` | built-in | Raw UTF-8 |
-| `.md` | built-in | Strips markdown syntax |
-| `.csv` | built-in | Rows → natural language sentences |
