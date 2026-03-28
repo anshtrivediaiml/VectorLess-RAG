@@ -1,0 +1,19 @@
+[project]
+name = "vectorless-rag"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "aiofiles==24.1.0",
+    "fastapi==0.115.0",
+    "google-generativeai==0.8.3",
+    "groq==0.11.0",
+    "pydantic==2.9.2",
+    "pymupdf==1.24.11",
+    "python-docx>=1.2.0",
+    "python-dotenv>=1.2.2",
+    "python-multipart==0.0.9",
+    "requests==2.32.3",
+    "uvicorn[standard]==0.30.6",
+]

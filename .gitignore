@@ -1,0 +1,50 @@
+# OS
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.coverage
+htmlcov/
+build/
+dist/
+wheels/
+.venv/
+venv/
+env/
+
+# Node / Vite / Frontend
+frontend/node_modules/
+node_modules/
+frontend/dist/
+frontend/dist-ssr/
+frontend/.eslintcache
+npm-debug.log*
+
+# IDEs & Tools
+.idea/
+.vscode/
+.gemini/
+.agents/
+*.swp
+
+# Project specific data
+data/
+page_indexes/
+corpus_index*.json
+corpus_meta*.json
+
+# Tests / Temp
+test.txt
+test_fetch.js
+
+# Secrets
+.env
+.env.*
+!.env.example
+secrets/
